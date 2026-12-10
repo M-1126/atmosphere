@@ -5,28 +5,32 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Find and Build App
+      - name: Generate and Build App
         run: |
-          ls -la
-          PROJ=$(find . -maxdepth 4 -name "*.xcodeproj" | head -n 1)
-          if [ -z "$PROJ" ]; then
-            echo "No .xcodeproj found!"
-            exit 1
+          ls -la Atmosphere tools
+          if [ -f "Atmosphere/project.yml" ]; then
+            echo "Found project.yml, installing xcodegen..."
+            brew install xcodegen
+            cd Atmosphere && xcodegen generate && cd ..
           fi
-          echo "Found project: $PROJ"
+          PROJ=$(find . -maxdepth 4 -name "*.xcodeproj" | head -n 1)
+          echo "Using project: $PROJ"
           INFO=$(xcodebuild -project "$PROJ" -list -json)
           echo "$INFO"
-          SCHEME=$(echo "$INFO" | python3 -c "import sys, json; d=json.load(sys.stdin)['project']; print(d['schemes'][0] if d.get('schemes') else '')")
-          if [ -n "$SCHEME" ]; then
-            echo "Building with scheme: $SCHEME"
-            xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration Release -derivedDataPath build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
-          else
-            TARGET=$(echo "$INFO" | python3 -c "import sys, json; print(json.load(sys.stdin)['project']['targets'][0])")
-            echo "No scheme found. Building with target: $TARGET"
-            xcodebuild -project "$PROJ" -target "$TARGET" -configuration Release -derivedDataPath build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
-          fi
+          TARGET=$(echo "$INFO" | python3 -c "import sys, json; targets=json.load(sys.stdin)['project']['targets']; print(next((t for t in targets if 'macOS' in t or t == 'Atmosphere'), targets[0]))")
+          echo "Building target: $TARGET"
+          xcodebuild -project "$PROJ" \
+            -target "$TARGET" \
+            -sdk macosx \
+            -destination 'generic/platform=macOS' \
+            -configuration Release \
+            SYMROOT="$PWD/build" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+          find build -name "*.app"
       - name: Upload App
         uses: actions/upload-artifact@v4
         with:
           name: Atmosphere-App
-          path: build/Build/Products/Release/*.app
+          path: build/Release/*.app
