@@ -1,36 +1,43 @@
-name: Build Safari Extension
-on: [workflow_dispatch]
+name: Build Atmosphere
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: macos-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Generate and Build App
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch Dolby Atmos test clip
+        run: ./tools/fetch-prime-clip.sh
+
+      - name: Build Atmosphere.app (unsigned CI build)
+        working-directory: Atmosphere
         run: |
-          ls -la Atmosphere tools
-          if [ -f "Atmosphere/project.yml" ]; then
-            echo "Found project.yml, installing xcodegen..."
-            brew install xcodegen
-            cd Atmosphere && xcodegen generate && cd ..
-          fi
-          PROJ=$(find . -maxdepth 4 -name "*.xcodeproj" | head -n 1)
-          echo "Using project: $PROJ"
-          INFO=$(xcodebuild -project "$PROJ" -list -json)
-          echo "$INFO"
-          TARGET=$(echo "$INFO" | python3 -c "import sys, json; targets=json.load(sys.stdin)['project']['targets']; print(next((t for t in targets if 'macOS' in t or t == 'Atmosphere'), targets[0]))")
-          echo "Building target: $TARGET"
-          xcodebuild -project "$PROJ" \
-            -target "$TARGET" \
-            -sdk macosx \
-            -destination 'generic/platform=macOS' \
+          xcodebuild \
+            -scheme Atmosphere \
             -configuration Release \
-            SYMROOT="$PWD/build" \
+            -derivedDataPath build \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
-          find build -name "*.app"
-      - name: Upload App
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package built app
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent \
+            Atmosphere/build/Build/Products/Release/Atmosphere.app \
+            dist/Atmosphere.app.zip
+
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Atmosphere-App
-          path: build/Release/*.app
+          name: Atmosphere-macOS
+          path: dist/Atmosphere.app.zip
